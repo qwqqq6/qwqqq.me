@@ -128,14 +128,69 @@ function handbookPage(b){
  ${sources.length?`<section class="manualSources"><h2>公众号里的相关记录</h2><ul class="rows">${sources.map(r=>oneArticle(r)).join('')}</ul></section>`:''}
  ${moreOn([...b.related,...(topic?[topic.id]:[])])}</article>`
 }
+// Keep ordinary title matches exact. Only relax a full question when it names a supported subject.
+const commonNames=[
+ ['homeassistant',/homeassistant|(?:^|[^a-z])ha(?:os)?(?![a-z])|智能家居助手/],
+ ['nas',/nas|私有云|家庭存储/],['硬盘',/硬盘|机械盘|固态盘|磁盘/],['电费',/电费|功耗|耗电|电价|用电|度电|多少电/],
+ ['raid',/raid|阵列|校验盘|盘位/],['容量',/可用空间|容量|能存|能装多少|能用多少|剩多少/],
+ ['手机',/手机|安卓|iphone/],['副屏',/副屏|扩展屏|第二块屏|第二屏|副显示器|扩展显示器|副显示屏|spacedesk/],
+ ['3d打印',/3d打印|三维打印|3d建模/],['支架',/支架|托架/],['玩客云',/玩客云|onecloud/],
+ ['虚拟机',/虚拟机/],['docker',/docker|容器/],['安装',/安装|装在|怎么装|部署/],
+ ['米家',/米家|小米插件/],['接入',/接入|怎么接|集成/],['体脂秤',/体脂秤|体重秤/],['空调',/空调/],
+ ['智驾',/智驾|辅助驾驶|自动驾驶/],['游戏',/游戏|ps5/],['影评',/影评|剧评|电影/],
+ ['飞牛',/飞牛|fnos/],['备份',/备份|还原/],['扩容',/扩容|空间不足|空间不够/],
+ ['激光雷达',/激光雷达|lidar/],['音箱',/音箱|音响|扬声器|audiorelay/],['电脑',/电脑|windows/],
+ ['ai',/(?:^|[^a-z])ai(?![a-z])|大模型|人工智能/],['token',/token|词元|令牌/]
+];
+function questionTerms(s){
+ return commonNames.filter(([,regex])=>regex.test(s)).map(([word])=>word)
+}
+function preferred(q){
+ const has=pat=>pat.test(q);
+ if(has(/气球ai导航|格子岛|交流qq群|数字生活家|期望氢气球|qwqqq|联系作者|作者是谁|ai交流群/))return 'about';
+ if(has(/电费|耗电|几度电|多少电|多少度|多少瓦|用电量|功耗|电价|换机回本/))return 'power';
+ if(has(/token|词元|令牌/)||has(/(?:^|[^a-z])ai(?![a-z])|大模型|api|人工智能|调用模型/)&&has(/多少钱|费用|成本|价格|报价|怎样收费|怎么收费|计费|用量|单价|预算|花费/))return 'ai-token-cost';
+ if(has(/raid|磁盘阵列|硬盘阵列|盘位|tb换算|tib|块盘|几块硬盘/)||has(/硬盘|磁盘|nas|私有云/)&&has(/能用多少|能装多少|可用|容量|剩多少|多少空间|放多少|能存|计算器|冗余/))return 'nas-capacity';
+ if(has(/spacedesk|副屏|副显示器|扩展屏|第二屏|第二块屏|扩展显示器|手机当屏幕|手机做显示器/))return 'phone-second-screen';
+ if(has(/玩客云|armbian|onecloud/))return 'wancloud-storage';
+ if(has(/支架|托架/)||has(/打印/) &&has(/角度|齿轮|尺寸|公差/))return 'print-phone-stand';
+ if(has(/homeassistant|^ha(?:os)?(?![a-z])|智能家居/) && has(/米家|体脂秤|体重秤|空调|接入|怎么接|红外|开电脑/))return 'guide-home';
+ if(has(/homeassistant|^ha(?:os)?(?![a-z])/)&&has(/安装|容器|部署|虚拟机|docker|nas|怎么装|os|备份/))return 'home-assistant-install';
+ if(has(/家电接入|家电怎么接|智能家电|老家电/))return 'guide-home';
+ if(has(/^(游戏|游戏评测|主机游戏|玩游戏)$/))return 'topic-games';
+ if(has(/影评|剧评|读书笔记|书影音/))return 'topic-culture';
+ if(has(/智驾|辅助驾驶|自动驾驶|汽车/))return 'topic-cars';
+ if(has(/飞牛|fnos|选硬盘|硬盘怎么选|买硬盘/))return 'guide-nas';
+ if(has(/旧手机|闲置手机/))return 'guide-phone';
+ if(has(/3d打印|三维打印|拓竹/))return 'guide-print';
+ return ''
+}
+let placeIndex;
 function discovered(q){
  const words=String(q||'').trim().split(/\s+/).map(normalize).filter(Boolean);
  if(!words.length)return '';
- const found=[...inSite,...rg.keys(),...stories.keys(),...topics.keys()].filter(k=>{
-  const txt=normalize([pageHeading(k),searchDescription(k),handbooks.get(k)?.lead||'',partTitle(k),...(handbooks.get(k)?.sections||[]).map(([heading])=>heading)].join(' '));
-  return words.every(w=>txt.includes(w)||(w==='ha'&&txt.includes('homeassistant'))||(w==='令牌'&&txt.includes('token')))
- }).slice(0,4);
- return found.length?`<aside class="matched"><b>相关站内内容</b>${found.map(id=>go(id,esc(handbooks.get(id)?.title||partTitle(id))+icon('arrow'),'lean')).join('')}</aside>`:''
+ const query=words.join(''),best=preferred(query);
+ if(!placeIndex)placeIndex=[...inSite,...rg.keys(),...stories.keys(),...topics.keys(),'about'].map(k=>{
+  const b=handbooks.get(k),h=pageHeading(k),t=topics.get(k);
+  const direct=normalize([h,partTitle(k),b?.title||'',t?.label||''].join(' '));
+  const txt=normalize([searchDescription(k),b?.lead||'',...(b?.sections||[]).flat(),...(rg.get(k)?.options||[]).map(o=>o.title+' '+o.alias),k==='about'?'QWQQQ 格子岛 气球 AI 导航 数字生活家 联系作者':''].join(' '));
+  return {k,direct,txt}
+ });
+ let hits=[];
+ for(const {k,direct,txt} of placeIndex){
+  const term=w=>w==='ha'?'homeassistant':w==='令牌'||w==='词元'?'token':w;
+  const contains=(str,w)=>w==='ai'?/(?:^|[^a-z])ai(?![a-z])/.test(str):str.includes(term(w));
+  const score=k===best?50:words.every(w=>contains(direct,w))?12:words.every(w=>contains(direct,w)||contains(txt,w))?6:0;
+  if(score>0)hits.push({k,score})
+ }
+ const found=hits.sort((a,b)=>b.score-a.score).slice(0,4);
+ if(!found.length)return '';
+ return `<aside class="matched" aria-label="相关站内内容"><b>相关站内内容</b>${found.map(({k})=>{
+  let name=handbooks.get(k)?.title||stories.get(k)?.title||topics.get(k)?.title||(rg.has(k)?discoveries.guides[rg.get(k).id][0]:partTitle(k));
+  if(k==='about')name='期望氢气球、气球 AI 导航与格子岛';
+  const kind=k==='power'||handbooks.get(k)?.tool?'计算器':topics.has(k)?'文章集':k==='about'?'作者':stories.has(k)?'连读':'指南';
+  return go(k,`<small>${kind}</small><span>${esc(name)}</span>${icon('arrow')}`,'lean')
+ }).join('')}</aside>`
 }
 const calcFields={
  raid:[['count','硬盘数量','块',4,2,48,1],['size','单盘容量','TB',8,0.001,1000,'any']],
@@ -202,6 +257,10 @@ const corpus=rows.map(r=>{let term=terms.get(key(r)).join(' '),norm=normalize(te
 const filterRows=(opts={},saved=new Set())=>{
  const words=String(opts.q||'').trim().split(/\s+/).map(normalize).filter(Boolean);
  let list=corpus.filter(([r,str])=>(!opts.c||opts.c===r.category)&&(!opts.y||r.date.startsWith(opts.y))&&(!opts.save||saved.has(key(r)))&&words.every(w=>str.includes(w))).map(z=>z[0]);
+ if(!list.length&&words.length&&!opts.save){
+  const terms=questionTerms(words.join(''));
+  if(terms.length>=2)list=corpus.filter(([r,str])=>(!opts.c||opts.c===r.category)&&(!opts.y||r.date.startsWith(opts.y))&&terms.every(w=>str.includes(w))).map(z=>z[0])
+ }
  if(opts.old)list.reverse();return list
 };
 function top(page){
@@ -333,15 +392,17 @@ function artList(v={},saved=new Set()){
  const pages=new Set([1,total,p-1,p,p+1]);if(p<=2)pages.add(3);if(p>=total-1)pages.add(total-2);
  const numbers=[...pages].filter(i=>i>=1&&i<=total).sort((a,b)=>a-b);
  const pageLink=(n,k,alt)=>`<button type="button" ${n===p?'aria-current="page"':''} aria-label="${alt||'第 '+n+' 页'}" data-num="${n}">${k}</button>`;
- return `${v.q&&!v.save&&!v.c&&!v.y?discovered(v.q):''}<div class="summary"><span role="status" aria-live="polite">${len?'共 '+len+' 篇　·　第 '+(a+1)+'–'+b+' 篇':v.save&&!saved.size?'还没有标记文章':'没有符合条件的文章'}</span>${acts('order',icon('sort')+(v.old?'最早在前':'最新在前'),'lean')}</div>
+ const extra=v.q&&!v.save&&!v.c&&!v.y&&p===1?discovered(v.q):'';
+ if(!len&&extra)return extra+`<div class="summary resultHelp"><span role="status" aria-live="polite">已找到相关站内内容。文章目录中没有匹配的标题。</span>${acts('reset','显示全部文章','lean')}</div>`;
+ return `${extra}<div class="summary"><span role="status" aria-live="polite">${len?'共 '+len+' 篇　·　第 '+(a+1)+'–'+b+' 篇':v.save&&!saved.size?'还没有标记文章':'没有符合条件的文章'}</span>${acts('order',icon('sort')+(v.old?'最早在前':'最新在前'),'lean')}</div>
  ${len?`<ul class="rows">${list.slice(a,b).map(r=>oneArticle(r,saved)).join('')}</ul>
  ${total>1?`<nav class="pagination" aria-label="文章翻页">${p>1?pageLink(p-1,icon('left'),'上一页'):''}${numbers.map((n,i)=>(i&&n-numbers[i-1]>1?'<span>…</span>':'')+pageLink(n,n)).join('')}${p<total?pageLink(p+1,icon('arrow'),'下一页'):''}</nav>`:''}`:
  `<div class="noresults">${icon(v.save?'bag':'search')}<h2>${v.save&&!saved.size?'喜欢的文章，先放在这里':'试个短一点的词？'}</h2><p>${v.save&&!saved.size?'点文章旁边的书签，就能留到以后再读。':'试试「旧手机」「Home Assistant」「智驾」或「洛基」。'}</p>${acts('reset','显示全部文章','pill plain')}</div>`}`
 }
 function articles(v={},saved=new Set()){
  const years=[...new Set(rows.map(o=>o.date.slice(0,4)))];
- return `<div class="subpage archive">${titleBlock('数字生活家文章目录',notes.length?'随笔在本站读，公众号文章打开微信原文。点书签留着以后读。':'搜标题、选分类，或按年份打开微信原文。点书签留着以后读。',trail('articles'))}
- <div class="searchbox">${icon('search')}<input id="term" type="search" aria-label="搜索文章" placeholder="搜旧手机、飞牛、体脂秤、心灵杀手……" maxlength="100" autocomplete="off" value="${esc(v.q)}">${acts('reset','清空','clear')}</div>
+ return `<div class="subpage archive">${titleBlock('数字生活家文章目录',notes.length?'随笔和指南在本站读，公众号文章打开微信原文。':'搜文章、站内指南或计算器。点书签把喜欢的文章留到以后读。',trail('articles'))}
+ <div class="searchbox">${icon('search')}<input id="term" type="search" aria-label="搜索文章" placeholder="搜文章和指南，试试旧手机副屏、NAS 电费……" maxlength="100" autocomplete="off" value="${esc(v.q)}">${acts('reset','清空','clear')}</div>
  <div class="filters topics" role="group" aria-label="文章分类">${[['','全部'],...labelCats].map(([c,t])=>acts('category',t,'chip','data-c="'+c+'" aria-pressed="'+((v.c||'')===c)+'"')).join('')}</div>
  <div class="filters refiners"><label><select id="year" aria-label="年份"><option value="">所有年份</option>${years.map(y=>'<option value="'+y+'" '+(v.y===y?'selected':'')+'>'+y+' 年</option>').join('')}</select>${icon('down')}</label>
  ${acts('saved',icon('bag')+'稍后读 <span id="scount">'+saved.size+'</span>','chip store','aria-pressed="'+!!v.save+'"')}${acts('random',icon('shuffle')+'随机翻一篇','lean')}</div>
