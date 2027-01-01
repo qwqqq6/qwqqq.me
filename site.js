@@ -46,20 +46,147 @@ const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const key=r=>r.url.split('/').at(-1);
 const items=new Map(rows.map(r=>[key(r),r])),jobs=devices.flatMap(d=>d.options),stories=new Map(series.map(s=>[s.id,s])),rg=new Map(devices.map(d=>['guide-'+d.id,d]));
 const yrMap=new Map([...new Set(rows.map(r=>r.date.slice(0,4)))].map(y=>['year-'+y,y]));
-const known=['index','guide','articles','about','power',...series.map(s=>s.id),...rg.keys(),...yrMap.keys(),...byNote.keys()];
+const discoveries=D.discovery;
+const topics=new Map(discoveries.topics.filter(t=>rows.some(r=>r.category===t.code)).map(t=>[t.id,t]));
+const handbooks=new Map(discoveries.books.map(b=>[b.id,b]));
+const inSite=['power',...handbooks.keys()];
+const slugs={index:'首页',articles:'文章',guide:'折腾指南',about:'关于我',power:'NAS 电费计算器'};
+const byTopic=c=>[...topics.values()].find(t=>t.code===c);
+const partTitle=k=>slugs[k]||handbooks.get(k)?.short||topics.get(k)?.label||rg.get(k)?.name||stories.get(k)?.title||byNote.get(k)?.title||(yrMap.has(k)?yrMap.get(k)+' 年文章':'');
+function crumbs(k){
+ if(k==='index')return ['index'];
+ const parent=handbooks.has(k)||stories.has(k)||rg.has(k)||k==='power'?'guide':(byNote.has(k)||yrMap.has(k)||topics.has(k))?'articles':'';
+ return ['index',parent,k].filter(Boolean)
+}
+function trail(k){
+ const path=crumbs(k);
+ return '<nav class="trail" aria-label="当前位置">'+path.map((id,i)=>i===path.length-1?`<span aria-current="page">${esc(partTitle(id))}</span>`:go(id,esc(partTitle(id)))+`<span aria-hidden="true"> / </span>`).join('')+'</nav>'
+}
+const bookNames={'phone-second-screen':'旧手机怎么当电脑副屏？spacedesk 扩展屏设置','nas-capacity':'NAS 容量计算器，比较 RAID 0、1、5、6、10 可用空间','ai-token-cost':'AI API 费用计算器，按输入和输出 Token 估算调用成本'};
+function pageHeading(k){
+ const heading=byNote.get(k)?.title||topics.get(k)?.title||bookNames[k]||handbooks.get(k)?.title||
+ (rg.has(k)?discoveries.guides[rg.get(k).id][1]:'')||(stories.has(k)?discoveries.series[k][0]:'');
+ if(heading)return heading;
+ if(yrMap.has(k))return yrMap.get(k)+' 年数字生活家文章归档';
+ return {index:'期望氢气球的个人站',guide:'折腾指南，旧手机改造、智能家居与家庭 NAS',articles:'数字生活家文章目录与站内指南',about:'关于期望氢气球和数字生活家',power:'NAS 电费计算器，24 小时开机一年用多少电？'}[k]||'找不到这一页'
+}
+function searchTitle(k){
+ if(k==='index')return '期望氢气球的个人站｜数字生活家 · 智能家居与旧物改造';
+ if(k==='about')return pageHeading(k)+'｜QWQQQ.me';
+ return pageHeading(k)+'｜期望氢气球'
+}
+function searchDescription(k){
+ if(topics.has(k))return topics.get(k).lead;
+ if(handbooks.has(k))return handbooks.get(k).summary;
+ if(rg.has(k))return discoveries.guides[rg.get(k).id][2];
+ if(stories.has(k))return discoveries.series[k]?.[1]||stories.get(k).intro;
+ if(byNote.has(k))return excerpt(byNote.get(k).body).replace(/\s+/g,' ');
+ if(yrMap.has(k)){
+  const y=yrMap.get(k),rr=rows.filter(r=>r.date.startsWith(y));
+  return `按月份浏览期望氢气球 ${y} 年写过的 ${rr.length} 篇文章，按日期查找「数字生活家」原文。这一年的记录从《${excerpt(rr.at(-1).title)}》开始。`
+ }
+ return {index:'我是期望氢气球，公众号「数字生活家」的作者。这里有旧手机再利用、Home Assistant 智能家居、NAS 和 3D 打印的实作笔记，也有 AI 工具、汽车、游戏和电影随笔。',
+ about:'期望氢气球是公众号「数字生活家」的作者，也是气球 AI 导航和格子岛的开发者。了解我在做的项目、最近写的文章，以及怎样通过公众号找到我。',
+ guide:`按手边的设备找折腾思路。收录 ${devices.length} 类设备的 ${jobs.length} 个玩法，从旧手机当副屏到给家电加自动化，附准备清单、难度和实际操作记录。`,
+ power:'输入 NAS、路由器或小主机的平均功率和电价，估算每天、每月和全年的用电量与电费。比较两台设备，算出为了省电换机需要几年回本。',
+ articles:`查找公众号「数字生活家」的 ${external.length} 篇原创文章，按主题或发表年份浏览。也可以按标题搜索，阅读站内指南，或直接打开微信原文。`}[k]||bio.slogan
+}
+function moreOn(ids,title='接着读'){
+ const links=[...new Set(ids)].filter(id=>known.includes(id));
+ if(!links.length)return '';
+ return `<aside class="readNext"><h2>${esc(title)}</h2>${links.map(id=>go(id,`<span>${esc(handbooks.get(id)?.title||stories.get(id)?.title||pageHeading(id))}</span>${icon('arrow')}`,'nextLink')).join('')}</aside>`
+}
+function topicLinks(active=''){
+ if(!topics.size)return '';
+ return `<nav class="topicLinks" aria-label="按主题读文章">${[...topics.values()].map(t=>t.id===active?`<span aria-current="page">${esc(t.label)}</span>`:go(t.id,esc(t.label))).join('')}</nav>`
+}
+function homeTools(){
+ return `<section class="quickTools">${band('动手算一算',go('guide','查看全部指南'+icon('arrow'),'lean'))}<div class="toolStrip">${[['power','bolt','常开电费','多花 600 元换台低功耗主机，多久能省回来？'],['nas-capacity','nas','NAS 容量','四块 8 TB 硬盘，做了 RAID 5 还剩多少？'],['ai-token-cost','spark','AI 调用费用','每天调 100 次模型，一个月要花多少钱？']].map(([id,ico,label,line])=>go(id,`<span>${icon(ico)}${label}${icon('arrow')}</span><p>${line}</p>`,'miniTool')).join('')}</div></section>`
+}
+function bookLinks(scope='guide'){
+ const ids=scope==='guide'?[...handbooks.keys()]:[...inSite];
+ return `<section class="manuals"><h2>${scope==='guide'?'遇到这些问题，先看这里':'站内指南和计算器'}</h2><div class="manualGrid">${ids.map(id=>go(id,`<span>${icon(handbooks.get(id)?.icon||'bolt')}</span><b>${esc(handbooks.get(id)?.title||'NAS 电费计算器')}</b>${icon('arrow')}`,'manualLink')).join('')}</div></section>`
+}
+function topicView(t){
+ const rr=rows.filter(r=>r.category===t.code),picks=t.picks.map(p=>[items.get(p.ref),p.intro]).filter(([r])=>r?.category===t.code);
+ const years=[...new Set(rr.map(r=>r.date.slice(0,4)))];
+ return `<div class="subpage archive topicView">${titleBlock(esc(t.title),esc(t.lead),trail(t.id))}
+ ${picks.length?`<section class="pickIntro"><h2>可以先看这几篇</h2>${picks.map(([r,intro])=>`<article>${dateLabel(r.date)}<h3>${openLink(r,esc(r.title)+icon('corner'))}</h3><p>${esc(intro)}</p></article>`).join('')}</section>`:''}
+ ${moreOn(t.reads,'相关指南与专题')}
+ <div class="collectionBar"><h2>${esc(t.label)} · ${rr.length} 篇</h2><nav aria-label="按年份跳转">${years.map(y=>`<a href="#y${y}" data-month="y${y}">${y} 年${icon('down')}</a>`).join('')}</nav></div>
+ ${years.map(y=>`<section class="month" id="y${y}"><h2>${y} 年</h2><ul>${rr.filter(r=>r.date.startsWith(y)).map(r=>`<li><time datetime="${r.date}">${r.date.slice(5).replace('-','.')}</time>${openLink(r,esc(r.title)+(r.note?' <small>站内随笔</small>':''))}</li>`).join('')}</ul>${acts('top','回到顶部'+icon('up'),'lean')}</section>`).join('')}
+ <section class="themeBlock"><h2>换个话题</h2>${topicLinks(t.id)}</section></div>`
+}
+function handbookPage(b){
+ const sources=b.refs.map(id=>items.get(id)).filter(Boolean),topic=byTopic(b.category);
+ return `<article class="narrow story handbook">${trail(b.id)}
+ <div class="storytag">${icon(b.icon)}${b.tool?'在线计算器':'站内指南'}　/　${go('about',esc(bio.name))}　${dateLabel(b.published)}</div>
+ <h1>${esc(b.title)}</h1><p class="opener">${esc(b.lead)}</p>
+ ${b.tool?toolBox(b.tool):''}
+ ${b.sections.map(([h,...paras])=>`<section class="writing"><h2>${esc(h)}</h2>${paras.map(p=>'<p>'+esc(p)+'</p>').join('')}</section>`).join('')}
+ ${b.source?`<p class="reference">参考资料　<a href="${esc(b.source[1])}" target="_blank" rel="noopener noreferrer">${esc(b.source[0])}${icon('corner')}</a></p>`:''}
+ ${sources.length?`<section class="manualSources"><h2>公众号里的相关记录</h2><ul class="rows">${sources.map(r=>oneArticle(r)).join('')}</ul></section>`:''}
+ ${moreOn([...b.related,...(topic?[topic.id]:[])])}</article>`
+}
+function discovered(q){
+ const words=String(q||'').trim().split(/\s+/).map(normalize).filter(Boolean);
+ if(!words.length)return '';
+ const found=[...inSite,...rg.keys(),...stories.keys(),...topics.keys()].filter(k=>{
+  const txt=normalize([pageHeading(k),searchDescription(k),handbooks.get(k)?.lead||'',partTitle(k),...(handbooks.get(k)?.sections||[]).map(([heading])=>heading)].join(' '));
+  return words.every(w=>txt.includes(w)||(w==='ha'&&txt.includes('homeassistant'))||(w==='令牌'&&txt.includes('token')))
+ }).slice(0,4);
+ return found.length?`<aside class="matched"><b>相关站内内容</b>${found.map(id=>go(id,esc(handbooks.get(id)?.title||partTitle(id))+icon('arrow'),'lean')).join('')}</aside>`:''
+}
+const calcFields={
+ raid:[['count','硬盘数量','块',4,2,48,1],['size','单盘容量','TB',8,0.001,1000,'any']],
+ tokens:[['in','每次平均输入','Token',3000,0,100000000,1],['out','每次平均输出','Token',1000,0,100000000,1],['iPrice','每百万输入价格','元',2,0,100000,'any'],['oPrice','每百万输出价格','元',8,0,100000,'any'],['batch','每天调用次数','次',100,0,10000000,1],['days','计费天数','天',30,1,366,1]]
+};
+const unit=(num,digits=2)=>num.toLocaleString('zh-CN',{maximumFractionDigits:digits});
+function calcReport(tool,nums){
+ if(tool==='raid'){
+  const [n,h]=nums;
+  const raw=n*h;
+  const layouts=[['RAID 0',n,'无'],['RAID 1',n===2?1:0,'1 块'],['RAID 5',n>=3?n-1:0,'1 块'],['RAID 6',n>=4?n-2:0,'2 块'],['RAID 10',n>=4&&n%2===0?n/2:0,'每对 1 块']];
+  const lines=layouts.filter(a=>a[1]).map(([id,v,note])=>[id,unit(v*h,3),unit(v*h*1e12/2**40,3),note]);
+  const heading=`原始总容量 ${unit(raw,3)} TB`;
+  const help='仅比较同容量盘的常见布局。RAID 1 按双盘镜像，RAID 10 按偶数盘两两镜像。同一对损坏两块会丢数据。容量为扣除冗余后的理论上限，未扣除系统和格式化开销。';
+  return {html:`<h3>${heading}</h3><table><caption class="sr">不同 RAID 的理论可用容量及允许损坏的硬盘数量</caption><thead><tr><th>方案</th><th>TB</th><th>TiB</th><th>容错</th></tr></thead><tbody>${lines.map(([id,tb,tib,remark])=>`<tr><th scope="row">${id}</th><td>${tb}</td><td>${tib}</td><td>${remark}</td></tr>`).join('')}</tbody></table><p>${help}</p>`,
+  text:[`${n} 块 × ${h} TB，${heading}`,...lines.map(z=>`${z[0]} 可用 ${z[1]} TB（${z[2]} TiB），容错 ${z[3]}`),help].join('\n')}
+ }
+ const [i,o,a,b,n,d]=nums,x=i*a/1e6,y=o*b/1e6,day=(x+y)*n;
+ const money=r=>r>0&&r<.00000001?'不足 0.00000001 元':r.toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:8})+' 元';
+ const heading=`${d} 天预计花费 ${money(day*d)}`;
+ const lines=[['单次输入',money(x)],['单次输出',money(y)],['每次合计',money(x+y)],['每天合计',money(day)]];
+ return {html:`<h3>${heading}</h3>${lines.map(([a,b])=>`<div class="receiptRow"><span>${a}</span><strong>${b}</strong></div>`).join('')}<p>费用 =（输入量 × 输入单价 + 输出量 × 输出单价）÷ 1,000,000 × 每天调用次数 × 天数。示例单价可改，未计缓存折扣、税费或额外服务。</p>`,
+ text:[`输入 ${i}、输出 ${o} Token，单价分别为每百万 ${a}、${b} 元，每天 ${n} 次`,...lines.map(z=>z.join(' ')),heading].join('\n')}
+}
+function toolBox(type){
+ const inputs=calcFields[type];
+ return `<section class="miniCalc" data-calc="${type}"><div class="settings"><h2>${type==='raid'?'填入硬盘规格':'填入用量和单价'}</h2>
+ <div class="inputs">${inputs.map(([key,label,suffix,val,min,max,step])=>`<label for="estimate-${key}">${label}<span class="numeric"><input id="estimate-${key}" type="number" inputmode="${step===1?'numeric':'decimal'}" min="${min}" max="${max}" value="${val}" step="${step}" required><span>${suffix}</span></span></label>`).join('')}</div>
+ <div class="actions">${acts('calcReset','恢复示例','lean')}${acts('copyCalc',icon('copy')+'复制结果','pill plain','id="copyCalc"')}</div></div>
+ <div id="calcResult" aria-live="polite" role="status">${calcReport(type,inputs.map(i=>i[3])).html}</div></section>`
+}
+function powerDetails(){
+ return `<section class="powerDetails"><div><h2>24 小时开机，一天用几度电？</h2><p>按每度 0.60 元、每月 30 天、全年 365 天举例。整机平均功率每增加 1 瓦，一年就多用 8.76 度电，多花约 5.26 元。</p>
+ <table><caption class="sr">不同功率的常开设备耗电量与电费示例</caption><thead><tr><th>功率</th><th>每天用电</th><th>每月电费</th><th>每年电费</th></tr></thead><tbody>${[5,10,12,20,30,45,60,100].map(w=>`<tr><th scope="row">${w} W</th><td>${unit(w*.024,3)} 度</td><td>${(w*.432).toFixed(2)} 元</td><td>${(w*5.256).toFixed(2)} 元</td></tr>`).join('')}</tbody></table></div>
+ <div><h2>功率应该填哪一个？</h2><p>电源上写的 300 W 是它能提供的功率。想知道这台 NAS 日常花多少电费，可以让计量插座记一周，覆盖硬盘休眠、备份和看片的时间。</p><p>假设 7 天一共用了 3.36 度电，平均功率就是 3.36 × 1000 ÷ 168 = 20 W。把 20 填到上面，按你家的电价再算。</p><h2>只为了省电，值得换机器吗？</h2><p>以 45 W 换成 12 W 为例，按上表电价每年省 173.45 元。多花 600 元，大约 3.46 年能省回来。如果只打算用两年，电费差额约为 347 元，还补不上换机成本。</p></div></section>${moreOn(['nas-capacity','guide-nas','guide-box'],'准备组一台 NAS？')}`
+}
+
+const known=['index','guide','articles','about','power',...series.map(s=>s.id),...rg.keys(),...yrMap.keys(),...topics.keys(),...handbooks.keys(),...byNote.keys()];
 const day=d=>d.replace(/-/g,'.');
 const labelCats=Object.entries(cats);
 const phrase='期望氢气球';
 function url(s='index',args={}){
  const query=new URLSearchParams();
  for(const [k,v] of Object.entries(args))if(v!==undefined&&v!==null&&v!==''&&v!==false)query.set(k,String(v));
- return (portable?'#'+s:s+'.html')+(query.toString()?'?'+query:'')
+ return (portable?'#'+s:s==='index'?'./':s+'.html')+(query.toString()?'?'+query:'')
 }
 const go=(s,t,cls='',params={})=>'<a class="'+cls+'" href="'+esc(url(s,params))+'">'+t+'</a>';
 const openLink=(it,text,cls='')=>it.note?go(it.url,text,cls):'<a class="'+cls+'" href="'+esc(it.url)+'" target="_blank" rel="noreferrer noopener" title="'+esc(it.title)+'">'+text+'</a>';
 const acts=(act,body,cls='',attr='')=>'<button type="button" class="'+cls+'" data-act="'+act+'" '+attr+'>'+body+'</button>';
 const titled=t=>'title="'+esc(t)+'" aria-label="'+esc(t)+'"';
-const navName=s=>s==='index'?'首页':s==='guide'||s==='power'||rg.has(s)?'折腾指南':s==='about'?'关于我':s==='articles'||byNote.has(s)||yrMap.has(s)?'文章':'专题';
+const navName=s=>s==='index'?'首页':s==='guide'||s==='power'||rg.has(s)||handbooks.has(s)||stories.has(s)?'折腾指南':s==='about'?'关于我':s==='articles'||topics.has(s)||byNote.has(s)||yrMap.has(s)?'文章':'专题';
 const short={le2:'手机',ac:'客厅',lidar:'雷达',print:'打印'};
 const articlesPerPage=18;
 const normalize=s=>String(s).normalize('NFKC').toLowerCase().replace(/[\s·——_，。！？【】“”「」《》、*~.,\-:+\/\[\]()（）]/g,'');
@@ -100,7 +227,7 @@ const marker=name=>`<span class="spot spot-${name}">${icon(name)}</span>`;
 function hero(){
  const letters=['Q','W','Q','Q','Q'];
  return `<section class="hero"><div class="introduct"><div class="hello"><i></i>你好，我是</div>
- <h1 class="name" aria-label="期望氢气球">${Array.from(phrase).map((letter,i)=>`<span aria-hidden="true"><small>${letters[i]}</small>${letter}</span>`).join('')}</h1>
+ <h1 class="name" aria-label="期望氢气球">${Array.from(phrase).map((letter,i)=>`<span aria-hidden="true"><small data-letter="${letters[i]}"></small>${letter}</span>`).join('')}</h1>
  <p class="bio">${esc(bio.slogan)}</p>
  <div class="heroActions">${go('articles','读我的文章'+icon('arrow'),'pill dark')}${acts('random',icon('shuffle')+'随机翻一篇','pill plain')}</div></div>
  <div class="scene">${DESK}</div></section>`
@@ -148,11 +275,13 @@ function home(){
  <div class="guidenote"><div class="topline"><span>${icon('tools')} 折腾指南</span>${go('guide',icon('arrow')+'<span class="sr">查看全部折腾指南</span>','iconBtn')}</div>
  <h2>你手边有什么？</h2><p>选一样，看看我拿它做过什么。</p>${deviceNav()}
  </div>
- ${go('power','<div class="powicon">'+icon('bolt')+'</div><div><span>小工具</span><b>常开设备，一年多少电费？</b></div>'+icon('arrow'),'powerlink')}
+ ${go('phone-second-screen','<div class="powicon">'+icon('phone')+'</div><div><span>不用刷机</span><b>旧手机怎么当电脑副屏？</b></div>'+icon('arrow'),'screenlink')}
  </aside></section>
+ ${homeTools()}
  ${tinyNotes(true)}
  <section class="recent">${band('最近写的',go('articles','翻翻 '+rows.length+' 篇文章'+icon('arrow'),'lean'))}
  <ul class="rows">${external.slice(0,5).map(r=>oneArticle(r)).join('')}</ul></section>
+ <section class="themeBlock"><h2>按话题读文章</h2>${topicLinks()}</section>
  <section class="invitation"><div><h2>在微信里接着聊。</h2><p>我也在公众号「数字生活家」发文章。想问点什么，直接给我留言就好。</p></div>${contactCTA()}</section>`
 }
 function tinyNotes(few=false){
@@ -161,11 +290,11 @@ function tinyNotes(few=false){
 }
 function excerpt(text){const a=Array.from(text);return a.length>96?a.slice(0,96).join('')+'…':text}
 function readNote(n){
- return `<article class="narrow story"><div>${back('articles','回到文章')}</div><div class="storytag">三言两语　 / 　${dateLabel(n.date)}</div><h1>${esc(n.title)}</h1><p class="opener noteText">${esc(n.body)}</p><div class="under"><b>期望氢气球</b>${bookMark(items.get(n.id))}</div><div class="nextstory">${back('index','回首页')}${go('articles','站内随笔'+icon('arrow'),'lean',{q:'站内随笔'})}</div></article>`
+ return `<article class="narrow story">${trail(n.id)}<div class="storytag">三言两语　 / 　${dateLabel(n.date)}</div><h1>${esc(n.title)}</h1><p class="opener noteText">${esc(n.body)}</p><div class="under"><b>期望氢气球</b>${bookMark(items.get(n.id))}</div><div class="nextstory">${back('index','回首页')}${go('articles','站内随笔'+icon('arrow'),'lean',{q:'站内随笔'})}</div></article>`
 }
 function guide(page){
  const d=rg.get(page);
- return `<div class="subpage guide">${titleBlock('你手边有什么？','选一样，看看用它能做哪些事。每条下面都留了当时的原文。',back('index','回首页'))}
+ return `<div class="subpage guide">${titleBlock(d?esc(discoveries.guides[d.id][0]):'折腾指南',d?esc(discoveries.guides[d.id][2]):'看看手边有什么闲置设备，选一样开始。每个玩法都列了准备清单和原文。',trail(page))}
  ${d?deviceNav(d.id,'group'):''}
  ${d?`<div class="innerGrid"><div><h2 class="devheading">${marker(d.icon)} ${d.name}</h2><p class="lead">${d.subtitle}</p>
  <div class="filters levels" role="group" aria-label="筛选难度">${['全部','轻松','动手','进阶'].filter(l=>l==='全部'||d.options.some(t=>t.level===l)).map(l=>acts('level',l,'chip','data-lv="'+l+'" aria-pressed="'+(l==='全部')+'"')).join('')}</div>
@@ -174,6 +303,7 @@ function guide(page){
  <hr><p>记录写于当时的系统版本。动手前先确认型号、备份数据。老电池若有鼓包或异常发热，请停止使用。</p>
  ${go('power',icon('bolt')+'算一下常开电费'+icon('arrow'),'lean flexline')}</aside></div>`:
  `<div class="guideMenu">${devices.map(k=>go('guide-'+k.id,`<div>${marker(k.icon)}<h2>${k.name}</h2></div><p>${k.options.slice(0,3).map(o=>esc(o.title)).join(' · ')}</p><span class="lean">${k.options.length} 个选择 ${icon('arrow')}</span>`,'guideCard')).join('')}</div>`}
+ ${d?moreOn(discoveries.guides[d.id][3],'接下去可以试试'):bookLinks()}
  ${!d?`<div class="invitation"><div><h2>先把电费算清楚</h2><p>旧电脑改成服务器，长期开机得花多少钱？拿自己的数字试一下。</p></div>${go('power',icon('bolt')+'电费计算器','pill dark')}</div>`:''}</div>`
 }
 function taskRow(job,i){
@@ -181,14 +311,14 @@ function taskRow(job,i){
  return `<article class="task" data-level="${job.level}"><div class="taskpre"><span>${serial(i+1)}　/　${job.level}</span>${dateLabel(r.date)}</div><h3>${esc(job.title)}</h3><p>${esc(job.lead)}</p><p class="need">${esc(job.need)}</p><div class="actions">${openLink(r,'看原文'+icon('corner'),'lean')}${job.series?go(job.series,'连起来读'+icon('arrow'),'lean'):''}${bookMark(r)}</div></article>`
 }
 function story(s){
- return `<div class="narrow story">${back('index','回首页')}<div class="storytag">${icon('book')}${s.kicker}　 / 　${s.parts.length} 篇连读</div><h1>${esc(s.title)}</h1>
+ return `<article class="narrow story">${trail(s.id)}<div class="storytag">${icon('book')}${s.kicker}　 / 　${s.parts.length} 篇连读</div><h1>${esc(s.title)}</h1>
  <p class="opener">${esc(s.preface)}</p>
  <ol class="parts">${s.parts.map((p,i)=>{const r=items.get(p.id);return `<li><span class="nstep">${serial(i+1)}</span><div class="part">
  ${dateLabel(r.date)}<h2>${esc(p.title)}</h2><p>${esc(p.body)}</p><div class="under">${openLink(r,esc(r.title)+icon('corner'),'source')}${bookMark(r)}</div></div></li>`}).join('')}</ol>
- <aside class="after"><p>${esc(s.end)}</p>${go(s.device?'guide-'+s.device:'guide','再找几个玩法'+icon('arrow'),'lean')}</aside><div class="nextstory">${back('index','回首页')}${go(series[(series.indexOf(s)+1)%series.length].id,'下一组文章'+icon('arrow'),'lean')}</div></div>`
+ <aside class="after"><p>${esc(s.end)}</p>${go(s.device?'guide-'+s.device:'guide','按设备找更多玩法'+icon('arrow'),'lean')}</aside>${moreOn(discoveries.series[s.id]?.[2]||[])}</article>`
 }
 function about(){
- return `<article class="narrow about">${back('index','回首页')}<div class="identity">${MARK}<div><div class="eyebrow">Q W Q Q Q</div><h1>我是${esc(bio.name)}。</h1></div></div>
+ return `<article class="narrow about">${trail('about')}<div class="identity">${MARK}<div><div class="eyebrow">Q W Q Q Q</div><h1>我是${esc(bio.name)}。</h1></div></div>
  ${bio.about.map(a=>'<p>'+esc(a)+'</p>').join('')}
  ${projects(true)}<h2>最近在折腾什么</h2><p>${esc(bio.now)}</p>
  ${bio.nowLink&&items.has(bio.nowLink)?openLink(items.get(bio.nowLink),'读这篇记录'+icon('corner'),'lean'):''}
@@ -202,20 +332,20 @@ function artList(v={},saved=new Set()){
  const list=filterRows(v,saved),len=list.length,total=Math.max(1,Math.ceil(len/articlesPerPage)),p=Math.min(total,Math.max(1,Number.parseInt(v.p)||1)),a=(p-1)*articlesPerPage,b=Math.min(p*articlesPerPage,len);
  const pages=new Set([1,total,p-1,p,p+1]);if(p<=2)pages.add(3);if(p>=total-1)pages.add(total-2);
  const numbers=[...pages].filter(i=>i>=1&&i<=total).sort((a,b)=>a-b);
- const pageLink=(n,k,alt)=>`<a href="${esc(url('articles',{...v,p:n}))}" ${n===p?'aria-current="page"':''} aria-label="${alt||'第 '+n+' 页'}" data-num="${n}">${k}</a>`;
- return `<div class="summary"><span role="status" aria-live="polite">${len?'共 '+len+' 篇　·　第 '+(a+1)+'–'+b+' 篇':v.save&&!saved.size?'还没有标记文章':'没有符合条件的文章'}</span>${acts('order',icon('sort')+(v.old?'最早在前':'最新在前'),'lean')}</div>
+ const pageLink=(n,k,alt)=>`<button type="button" ${n===p?'aria-current="page"':''} aria-label="${alt||'第 '+n+' 页'}" data-num="${n}">${k}</button>`;
+ return `${v.q&&!v.save&&!v.c&&!v.y?discovered(v.q):''}<div class="summary"><span role="status" aria-live="polite">${len?'共 '+len+' 篇　·　第 '+(a+1)+'–'+b+' 篇':v.save&&!saved.size?'还没有标记文章':'没有符合条件的文章'}</span>${acts('order',icon('sort')+(v.old?'最早在前':'最新在前'),'lean')}</div>
  ${len?`<ul class="rows">${list.slice(a,b).map(r=>oneArticle(r,saved)).join('')}</ul>
  ${total>1?`<nav class="pagination" aria-label="文章翻页">${p>1?pageLink(p-1,icon('left'),'上一页'):''}${numbers.map((n,i)=>(i&&n-numbers[i-1]>1?'<span>…</span>':'')+pageLink(n,n)).join('')}${p<total?pageLink(p+1,icon('arrow'),'下一页'):''}</nav>`:''}`:
  `<div class="noresults">${icon(v.save?'bag':'search')}<h2>${v.save&&!saved.size?'喜欢的文章，先放在这里':'试个短一点的词？'}</h2><p>${v.save&&!saved.size?'点文章旁边的书签，就能留到以后再读。':'试试「旧手机」「Home Assistant」「智驾」或「洛基」。'}</p>${acts('reset','显示全部文章','pill plain')}</div>`}`
 }
 function articles(v={},saved=new Set()){
  const years=[...new Set(rows.map(o=>o.date.slice(0,4)))];
- return `<div class="subpage archive">${titleBlock('写过的文章',notes.length?'随笔在本站读，公众号文章打开微信原文。点书签留着以后读。':'点标题读微信原文，点书签留着以后读。',back('index','回首页'))}
+ return `<div class="subpage archive">${titleBlock('数字生活家文章目录',notes.length?'随笔在本站读，公众号文章打开微信原文。点书签留着以后读。':'搜标题、选分类，或按年份打开微信原文。点书签留着以后读。',trail('articles'))}
  <div class="searchbox">${icon('search')}<input id="term" type="search" aria-label="搜索文章" placeholder="搜旧手机、飞牛、体脂秤、心灵杀手……" maxlength="100" autocomplete="off" value="${esc(v.q)}">${acts('reset','清空','clear')}</div>
  <div class="filters topics" role="group" aria-label="文章分类">${[['','全部'],...labelCats].map(([c,t])=>acts('category',t,'chip','data-c="'+c+'" aria-pressed="'+((v.c||'')===c)+'"')).join('')}</div>
  <div class="filters refiners"><label><select id="year" aria-label="年份"><option value="">所有年份</option>${years.map(y=>'<option value="'+y+'" '+(v.y===y?'selected':'')+'>'+y+' 年</option>').join('')}</select>${icon('down')}</label>
  ${acts('saved',icon('bag')+'稍后读 <span id="scount">'+saved.size+'</span>','chip store','aria-pressed="'+!!v.save+'"')}${acts('random',icon('shuffle')+'随机翻一篇','lean')}</div>
- <div id="results">${artList(v,saved)}</div>${yearNav()}<p class="footnote quiet">文章索引更新至 ${day(rows[0].date)} · 微信可能要求在微信中打开原文。稍后读保存在这个浏览器里。</p></div>`
+ <div id="results">${artList(v,saved)}</div><section class="themeBlock"><h2>按话题读文章</h2>${topicLinks()}</section>${yearNav()}${bookLinks('all')}<p class="footnote quiet">文章索引更新至 ${day(rows[0].date)} · 微信可能要求在微信中打开原文。稍后读保存在这个浏览器里。</p></div>`
 }
 function yearNav(current=''){
  return `<nav class="yearNav" aria-label="按年浏览全部标题"><b>按月翻旧文</b>${[...yrMap].map(([k,y])=>k===current?'<span aria-current="page">'+y+' 年</span>':go(k,y+' 年'+icon('arrow'),'lean')).join('')}</nav>`
@@ -224,7 +354,7 @@ function yearView(k){
  const year=yrMap.get(k),yearRows=rows.filter(r=>r.date.startsWith(year)),months=new Map();
  for(const r of yearRows){const m=Number(r.date.slice(5,7));if(!months.has(m))months.set(m,[]);months.get(m).push(r)}
  const list=[...months].map(([m,rr])=>`<section class="month" id="m${m}"><h2>${m} 月 <small>${rr.length} 篇</small></h2><ul>${rr.map(r=>`<li><time datetime="${r.date}">${r.date.slice(5).replace('-','.')}</time>${openLink(r,esc(r.title)+(r.note?' <small>站内随笔</small>':''))}</li>`).join('')}</ul>${acts('top','回到顶部'+icon('up'),'lean')}</section>`).join('');
- return `<div class="subpage archive yearView">${titleBlock(year+' 年写过的文章','共 '+yearRows.length+' 篇。选一个月份，翻翻当时在想什么。',back('articles','回到文章'))}
+ return `<div class="subpage archive yearView">${titleBlock(year+' 年写过的文章','共 '+yearRows.length+' 篇。选一个月份，翻翻当时在想什么。',trail(k))}
  ${yearNav(k)}<nav class="monthNav" aria-label="跳到月份">${[...months.keys()].map(m=>'<a class="chip" href="#m'+m+'" data-month="m'+m+'">'+m+' 月</a>').join('')}</nav>
  ${list}${yearNav(k)}</div>`
 }
@@ -244,14 +374,14 @@ function tally(w1,w2,h,p,c){
 function billEstimate(nums){
  const [w1,w2,h,p,c]=nums,{k1,k2,a,b,save,comment}=tally(...nums);
  const dec=x=>x>0&&x<.005?'不足 0.01':x.toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2});
- const lines=[['现有设备',dec(k1)+' 度 / 年'],['每年电费',dec(a)+' 元'],['替代设备',dec(k2)+' 度 / 年'],['每年电费',dec(b)+' 元']];
+ const lines=[['现有设备',dec(k1)+' 度 / 年'],['每天用电',dec(k1/365)+' 度'],['每月电费（30 天）',dec(a/365*30)+' 元'],['每年电费',dec(a)+' 元'],['替代设备',dec(k2)+' 度 / 年'],['每天用电',dec(k2/365)+' 度'],['每月电费（30 天）',dec(b/365*30)+' 元'],['每年电费',dec(b)+' 元']];
  const summary=save<0?'换机后每年多花':'换机后每年可省';
  const html='<div class="unitpill">'+icon('bolt')+summary+'</div><strong class="big">¥ '+dec(Math.abs(save))+'</strong>'+lines.map(r=>'<div class="receiptRow"><span>'+r[0]+'</span><strong>'+r[1]+'</strong></div>').join('')+'<p class="explain">'+comment+'</p>';
  const text=['常开设备用电估算 · 365 天',w1+' W 换成 '+w2+' W，每天 '+h+' 小时，每度 '+p+' 元，另花 '+c+' 元。',...lines.map(x=>x.join(' ')),summary+' '+dec(Math.abs(save))+' 元。'+comment].join('\n');return {html,text}
 }
 function power(){
  const control=(name,label,unit,init,max,step='any')=>`<label for="${name}">${label}<span class="numeric"><input id="${name}" data-initial="${init}" type="number" min="0" max="${max}" step="${step}" inputmode="decimal" value="${init}"><span>${unit}</span></span></label>`;
- return `<div class="subpage power">${titleBlock('常开设备，<wbr><span class="unitHeading">一年多少电费？</span>','准备拿旧电脑当 NAS，还是再买台低功耗小主机？把两台机器放一起算一算。',back('guide','折腾指南'))}
+ return `<div class="subpage power">${titleBlock('NAS 电费计算器','准备拿旧电脑当 NAS，还是再买台低功耗小主机？算算每天、每月和每年差多少电费。',trail('power'))}
  <div class="calculator"><div class="settings"><h2>换成你的数字</h2>
  <p class="subhint">示例数字可以改。功率填整机的平均功率，用计量插座实测更准。</p>
  <div class="inputs">${control('watts','现有设备功率','瓦',45,100000)}${control('watts2','替代设备功率','瓦',12,100000)}
@@ -261,23 +391,15 @@ function power(){
  <p class="subhint" id="shareHint" hidden>链接包含上面五个数字。对方打开就能换成自己的数字算。</p><p class="warn" role="alert" id="powerErr"></p></div>
  <div id="powerResult" class="receipt" role="status" aria-live="polite">${billEstimate([45,12,24,0.6,600]).html}</div></div>
  <p class="footnote quiet">全年用电量 = 整机平均瓦数 × 每天开机小时 × 365 ÷ 1000。电费按同一电价估算，回本时间只比较电费差额。未计阶梯电价、停机、利息、维护和折旧。</p>
+ ${powerDetails()}
  ${D.powerArticles.length?'<h2>也可以读读</h2><ul class="rows">'+D.powerArticles.map(id=>oneArticle(items.get(id))).join('')+'</ul>':''}</div>`
 }
-function documentTitle(k){
- if(yrMap.has(k))return yrMap.get(k)+' 年全部文章 · 期望氢气球 | QWQQQ.me';
- const sec=byNote.get(k)?.title||stories.get(k)?.title||rg.get(k)?.name||(k==='power'?'常开设备电费计算器':k==='404'?'没找到这一页':navName(k));
- return (k==='index'?'':sec+' · ')+'期望氢气球的个人站 | QWQQQ.me'
-}
-function describe(k){
- if(yrMap.has(k))return yrMap.get(k)+' 年的文章目录，按月份浏览期望氢气球在「数字生活家」的写作。';
- if(byNote.has(k))return excerpt(byNote.get(k).body);
- return stories.get(k)?.intro||rg.get(k)?.subtitle||({power:'比较两台常开设备的耗电量、年电费和回本时间。',articles:'数字生活家原创文章目录，按标题、分类和年份查找原文。',guide:'按手边的设备找玩法，翻一翻旧手机、NAS、家电和 3D 打印的实践记录。'})[k]||bio.slogan;
-}
+const documentTitle=searchTitle,describe=searchDescription;
 function draw(k,v={},saved=new Set()){
- let content=k==='index'?home():k==='about'?about():k==='guide'||rg.has(k)?guide(k):k==='articles'?articles(v,saved):yrMap.has(k)?yearView(k):stories.has(k)?story(stories.get(k)):byNote.has(k)?readNote(byNote.get(k)):k==='power'?power():`<div class="narrow missing"><h1>没找到这一页。</h1>${back('index','去首页看看')}</div>`;
- return top(k)+`<main id="main" class="frame" tabindex="-1">${content}</main>`+footer()
+ let content=k==='index'?home():k==='about'?about():k==='guide'||rg.has(k)?guide(k):handbooks.has(k)?handbookPage(handbooks.get(k)):topics.has(k)?topicView(topics.get(k)):k==='articles'?articles(v,saved):yrMap.has(k)?yearView(k):stories.has(k)?story(stories.get(k)):byNote.has(k)?readNote(byNote.get(k)):k==='power'?power():`<div class="narrow missing"><h1>没找到这一页。</h1>${back('index','去首页看看')}</div>`;
+ return top(k)+`<main id="main" data-page="${esc(k)}" class="frame" tabindex="-1">${content}</main>`+footer()
 }
-return {known,rows,billEstimate,draw,artList,filterRows,featureList,url,icon,esc,items,stories,openLink,bookMark,go,acts,navName,key,documentTitle,describe,day,MARK,deviceNav};
+return {known,rows,handbooks,topics,rg,yrMap,byNote,calcReport,calcFields,partTitle,crumbs,pageHeading,billEstimate,draw,artList,filterRows,featureList,url,icon,esc,items,stories,openLink,bookMark,go,acts,navName,key,documentTitle,describe,day,MARK,deviceNav};
 }
 
 function mountQSite(D,portable,initial){
@@ -327,9 +449,10 @@ function refreshMarks(){
 }
 function render(force=false,top=true){
  const [k,v]=readParams();active=k;opts=v;
- if(force||k!==initial||Object.keys(v).length||k==='articles')site.innerHTML=draw(k,v,saved);
+ if(force||k!==initial||(k==='articles'&&Object.keys(v).length))site.innerHTML=draw(k,v,saved);
  document.title=documentTitle(k);refreshMarks();
  if(k==='power')prepareBill();
+ if($('calcResult'))updateCalc();
  if(top){window.scrollTo({top:0,behavior:'instant'});$('main')?.focus({preventScroll:true})}
 }
 function navigate(page,args={},focusSearch=false){
@@ -427,7 +550,25 @@ function powerUpdate(){
  $('powerResult').innerHTML=result.html;
  billText=result.text+(shareable?'\n换成你的数字算算\n'+location.origin+location.pathname+'#bill='+nums.join(','):'')
 }
+let calcText='';
+function updateCalc(reset=false){
+ const box=document.querySelector('[data-calc]');if(!box)return;
+ const type=box.dataset.calc,ids=core.calcFields[type],nums=[];
+ let warning='';
+ for(const [k,label,unit,init,min,max,step] of ids){
+  const el=$('estimate-'+k);if(reset)el.value=init;
+  const num=el.valueAsNumber;
+  const ok=el.validity.valid&&Number.isFinite(num)&&num>=min&&num<=max&&(step!==1||Number.isInteger(num));
+  if(!ok&&!warning)warning=label+'请填 '+min+' 到 '+max+' 之间的'+(step===1?'整数':'数值')+'。';
+  el.setAttribute('aria-invalid',String(!ok));nums.push(num)
+ }
+ $('copyCalc').disabled=!!warning;
+ if(warning){$('calcResult').textContent=warning;calcText='';return}
+ const estimate=core.calcReport(type,nums);
+ $('calcResult').innerHTML=estimate.html;calcText=estimate.text+(shareable?'\n'+location.origin+location.pathname:'')
+}
 const run={
+ calcReset:()=>updateCalc(true),copyCalc:()=>copyText(calcText),
  top:()=>window.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'instant':'smooth'}),
  close,contact,theme,feed,random:randomRow,search,copyGroup:()=>copyText(D.profile.qqInvite),
  save:b=>mark(b.dataset.id),copyName:()=>copyText(D.profile.account),copyFeed:()=>copyText('https://qwqqq.me/feed.xml'),
@@ -446,8 +587,9 @@ const run={
 document.addEventListener('click',e=>{
  if(e.defaultPrevented)return;
  const b=e.target.closest('button[data-act]');if(b&&run[b.dataset.act]){run[b.dataset.act](b);return}
+ const num=e.target.closest('button[data-num]');if(num){opts.p=+num.dataset.num;showList(true,true);return}
  const a=e.target.closest('a[href]');if(!a||e.metaKey||e.shiftKey||e.ctrlKey||e.altKey||e.button!==0)return;
- if(a.dataset.num){e.preventDefault();opts.p=+a.dataset.num;showList(true,true);return}
+ if(!portable&&location.protocol==='file:'&&a.getAttribute('href')==='./'){e.preventDefault();location.assign('index.html');return}
  if(a.dataset.month&&portable){e.preventDefault();$(a.dataset.month)?.scrollIntoView({block:'start'});return}
  if(a.classList.contains('skip')){e.preventDefault();$('main')?.focus();return}
  const ref=a.getAttribute('href')||'';
@@ -455,7 +597,8 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('input',e=>{
  if(e.target.id==='term'&&!e.isComposing)updateQuery('q',e.target.value);
- if(e.target.dataset.initial!==undefined)powerUpdate()
+ if(e.target.dataset.initial!==undefined)powerUpdate();
+ if(e.target.closest('[data-calc]'))updateCalc()
 });
 document.addEventListener('compositionend',e=>{if(e.target.id==='term')updateQuery('q',e.target.value)});
 document.addEventListener('change',e=>{if(e.target.id==='year')updateQuery('y',e.target.value)});
